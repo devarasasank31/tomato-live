@@ -18,14 +18,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Base class for tests that need real PostgreSQL and Redis. Sub-classes inherit the same
- * containers for the whole test run.
+ * Base class for tests that need real PostgreSQL and Redis. Containers are started once for the
+ * whole test JVM (not per test class) so every class shares the same Spring context and ports;
+ * Testcontainers' Ryuk reaps them when the JVM exits.
  */
-@Testcontainers
 @SpringBootTest
 @AutoConfigureMockMvc
 @Tag("integration")
@@ -33,15 +31,18 @@ public abstract class IntegrationTest {
 
     protected static final ObjectMapper JSON = new ObjectMapper();
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
             .withDatabaseName("tomato")
             .withUsername("tomato")
             .withPassword("tomato");
 
-    @Container
-    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
+    protected static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
             .withExposedPorts(6379);
+
+    static {
+        POSTGRES.start();
+        REDIS.start();
+    }
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
