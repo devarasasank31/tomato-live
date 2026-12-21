@@ -24,7 +24,7 @@ public class AuthService {
         this.jwtService = jwtService;
     }
 
-    public record AuthResponse(String accessToken, String tokenType, long expiresInSeconds,
+    public record AuthResponse(String accessToken, String tokenType, long expiresIn,
                                String userId, String role, String displayName) {}
 
     @Transactional
