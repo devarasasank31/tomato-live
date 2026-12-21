@@ -1,0 +1,31 @@
+# Build output
+backend/target/
+frontend/dist/
+frontend/node_modules/
+simulator/node_modules/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# Environment / secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Logs
+*.log
+logs/
+
+# Test containers reuse
+.testcontainers/
+
+# OS
+.DS_Store
+Thumbs.db
