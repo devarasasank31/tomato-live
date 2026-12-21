@@ -1,9 +1,8 @@
 package com.tomato.auth;
 
+import com.tomato.admin.ActorProvisioningService;
 import com.tomato.common.ApiException;
 import com.tomato.common.security.Role;
-import com.tomato.customer.Customer;
-import com.tomato.customer.CustomerRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -11,15 +10,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
 
+    private final ActorProvisioningService provisioning;
     private final UserRepository userRepository;
-    private final CustomerRepository customerRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
-    public AuthService(UserRepository userRepository, CustomerRepository customerRepository,
+    public AuthService(ActorProvisioningService provisioning, UserRepository userRepository,
                        PasswordEncoder passwordEncoder, JwtService jwtService) {
+        this.provisioning = provisioning;
         this.userRepository = userRepository;
-        this.customerRepository = customerRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
     }
@@ -27,17 +26,14 @@ public class AuthService {
     public record AuthResponse(String accessToken, String tokenType, long expiresIn,
                                String userId, String role, String displayName) {}
 
+    public record MeResponse(String userId, String email, String role, String displayName) {}
+
     @Transactional
     public AuthResponse register(AuthRequests.RegisterRequest request) {
-        String email = request.email().trim().toLowerCase();
-        if (userRepository.existsByEmail(email)) {
-            throw ApiException.conflict("An account with this email already exists");
-        }
-        User user = new User(email, passwordEncoder.encode(request.password()),
-                Role.CUSTOMER, request.displayName().trim());
-        userRepository.save(user);
-        customerRepository.save(new Customer(user.getId(), null, null));
-        return tokenResponse(user);
+        var actor = provisioning.provisionCustomer(request.email(), request.password(),
+                request.displayName().trim(), null, null);
+        return new AuthResponse(actor.token(), "Bearer", jwtService.ttlSeconds(),
+                actor.userId().toString(), Role.CUSTOMER.name(), actor.displayName());
     }
 
     @Transactional(readOnly = true)
@@ -47,7 +43,10 @@ public class AuthService {
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
         }
-        return tokenResponse(user);
+        String token = jwtService.issueToken(
+                new AuthPrincipal(user.getId(), user.getEmail(), user.getRole(), null));
+        return new AuthResponse(token, "Bearer", jwtService.ttlSeconds(),
+                user.getId().toString(), user.getRole().name(), user.getDisplayName());
     }
 
     @Transactional(readOnly = true)
@@ -57,14 +56,4 @@ public class AuthService {
         return new MeResponse(user.getId().toString(), user.getEmail(),
                 user.getRole().name(), user.getDisplayName());
     }
-
-    private AuthResponse tokenResponse(User user) {
-        AuthPrincipal principal = new AuthPrincipal(user.getId(), user.getEmail(),
-                user.getRole(), null);
-        return new AuthResponse(jwtService.issueToken(principal), "Bearer",
-                jwtService.ttlSeconds(), user.getId().toString(), user.getRole().name(),
-                user.getDisplayName());
-    }
-
-    public record MeResponse(String userId, String email, String role, String displayName) {}
 }
