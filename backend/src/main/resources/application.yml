@@ -1,0 +1,89 @@
+spring:
+  application:
+    name: tomato-live
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/tomato}
+    username: ${DB_USER:tomato}
+    password: ${DB_PASSWORD:tomato}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  servlet:
+    multipart:
+      enabled: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+tomato:
+  jwt:
+    # HS256 requires a >= 32 byte secret. Production must override JWT_SECRET.
+    secret: ${JWT_SECRET:dev-only-tomato-live-secret-key-change-me-0123456789}
+    ttl-minutes: ${JWT_TTL_MINUTES:720}
+  payment:
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:whsec_aiopen_r2_test}
+    timestamp-tolerance-seconds: ${PAYMENT_WEBHOOK_TOLERANCE_SECONDS:300}
+  dispatch:
+    offer-ttl-seconds: ${DISPATCH_OFFER_TTL_SECONDS:30}
+    consumer-group: ${DISPATCH_CONSUMER_GROUP:dispatch-workers}
+    consumer-name: ${DISPATCH_CONSUMER_NAME:worker-1}
+    poll-timeout-ms: ${DISPATCH_POLL_TIMEOUT_MS:2000}
+    max-delivery-attempts: ${DISPATCH_MAX_DELIVERY_ATTEMPTS:5}
+    retry-backoff-ms: ${DISPATCH_RETRY_BACKOFF_MS:2000}
+    no-rider-retry-ms: ${DISPATCH_NO_RIDER_RETRY_MS:5000}
+    no-rider-max-attempts: ${DISPATCH_NO_RIDER_MAX_ATTEMPTS:12}
+    outbox-poll-ms: ${DISPATCH_OUTBOX_POLL_MS:500}
+    outbox-batch-size: ${DISPATCH_OUTBOX_BATCH_SIZE:50}
+  rider:
+    offline-after-seconds: ${RIDER_OFFLINE_AFTER_SECONDS:60}
+    location-persist-throttle-seconds: ${RIDER_LOCATION_PERSIST_THROTTLE_SECONDS:15}
+    max-radius-meters: ${RIDER_MAX_RADIUS_METERS:5000}
+    default-radius-meters: ${RIDER_DEFAULT_RADIUS_METERS:2500}
+  eta:
+    average-speed-kmh: ${ETA_AVERAGE_SPEED_KMH:18}
+    stale-threshold-meters: ${ETA_STALE_THRESHOLD_METERS:75}
+    min-remaining-seconds: ${ETA_MIN_REMAINING_SECONDS:60}
+  eval:
+    actors-enabled: ${EVAL_ACTORS_ENABLED:false}
+  llm:
+    provider-url: ${LLM_PROVIDER_URL:}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:}
+    timeout-seconds: ${LLM_TIMEOUT_SECONDS:20}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
