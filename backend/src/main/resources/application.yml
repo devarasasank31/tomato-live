@@ -19,10 +19,20 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      timeout: 2s
+      # Must exceed tomato.dispatch.poll-timeout-ms: a blocking XREADGROUP waits
+      # that long server-side, and a command timeout of the same length races the
+      # reply (client-side "Redis command timed out" kills the read).
+      timeout: 5s
   servlet:
     multipart:
       enabled: false
+  task:
+    scheduling:
+      # Relay, dispatch worker, offer expiry, reaper and sweeps run concurrently;
+      # a single scheduler thread would serialize the 2 s blocking stream read
+      # against everything else.
+      pool:
+        size: 5
 
 server:
   port: ${SERVER_PORT:8080}
