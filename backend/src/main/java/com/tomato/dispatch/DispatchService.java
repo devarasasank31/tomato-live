@@ -2,6 +2,7 @@ package com.tomato.dispatch;
 
 import com.tomato.common.ApiException;
 import com.tomato.config.AppProperties;
+import com.tomato.eta.EtaService;
 import com.tomato.order.Order;
 import com.tomato.order.OrderEvent;
 import com.tomato.order.OrderEventRepository;
@@ -40,6 +41,7 @@ public class DispatchService {
     private final RiderRepository riderRepository;
     private final RiderSearchService riderSearch;
     private final OutboxWriter outboxWriter;
+    private final EtaService etaService;
     private final AppProperties properties;
 
     public DispatchService(OrderRepository orderRepository,
@@ -47,13 +49,14 @@ public class DispatchService {
                            RiderOfferRepository offerRepository,
                            RiderRepository riderRepository,
                            RiderSearchService riderSearch, OutboxWriter outboxWriter,
-                           AppProperties properties) {
+                           EtaService etaService, AppProperties properties) {
         this.orderRepository = orderRepository;
         this.eventRepository = eventRepository;
         this.offerRepository = offerRepository;
         this.riderRepository = riderRepository;
         this.riderSearch = riderSearch;
         this.outboxWriter = outboxWriter;
+        this.etaService = etaService;
         this.properties = properties;
     }
 
@@ -153,6 +156,9 @@ public class DispatchService {
         eventRepository.save(new OrderEvent(order.getId(), OrderEvent.Type.RIDER_ASSIGNED,
                 null, null, "RIDER", riderId,
                 "Rider " + rider.getName() + " accepted offer " + offer.getId()));
+        // Assignment adds the rider → restaurant leg; recompute inside this transaction
+        // so the committed order row already carries the pickup-phase ETA.
+        etaService.refresh(order);
         return toView(offer, now);
     }
 

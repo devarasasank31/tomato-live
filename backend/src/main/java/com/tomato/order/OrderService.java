@@ -10,6 +10,7 @@ import com.tomato.dispatch.DispatchTypes;
 import com.tomato.dispatch.OutboxWriter;
 import com.tomato.dispatch.RiderOffer;
 import com.tomato.dispatch.RiderOfferRepository;
+import com.tomato.eta.EtaService;
 import com.tomato.order.OrderViews.DestinationView;
 import com.tomato.order.OrderViews.EventView;
 import com.tomato.order.OrderViews.ItemView;
@@ -52,6 +53,7 @@ public class OrderService {
     private final PaymentRepository paymentRepository;
     private final OutboxWriter outboxWriter;
     private final RiderOfferRepository riderOfferRepository;
+    private final EtaService etaService;
     private final AppProperties properties;
     private final TransactionTemplate transactionTemplate;
 
@@ -61,7 +63,8 @@ public class OrderService {
                         MenuItemRepository menuItemRepository, RiderRepository riderRepository,
                         IdempotencyRecordRepository idempotencyRepository,
                         PaymentRepository paymentRepository, OutboxWriter outboxWriter,
-                        RiderOfferRepository riderOfferRepository, AppProperties properties,
+                        RiderOfferRepository riderOfferRepository, EtaService etaService,
+                        AppProperties properties,
                         PlatformTransactionManager transactionManager) {
         this.orderRepository = orderRepository;
         this.eventRepository = eventRepository;
@@ -73,6 +76,7 @@ public class OrderService {
         this.paymentRepository = paymentRepository;
         this.outboxWriter = outboxWriter;
         this.riderOfferRepository = riderOfferRepository;
+        this.etaService = etaService;
         this.properties = properties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -197,6 +201,9 @@ public class OrderService {
             idempotencyRepository.saveAndFlush(
                     new IdempotencyRecord(key, requestHash, order.getId()));
         }
+        // The customer sees the order the moment it is created, so it must already
+        // carry the provisional restaurant → destination estimate.
+        etaService.refresh(order);
         return toView(order, List.of());
     }
 
@@ -296,6 +303,9 @@ public class OrderService {
             riderRepository.findByIdForUpdate(order.getAssignedRiderId())
                     .ifPresent(rider -> rider.decrementLoad());
         }
+        // The status change alters which legs remain, so the ETA is recomputed and
+        // stored inside the same transaction as the transition itself.
+        etaService.refresh(order);
     }
 
     private void assertCanTransition(Order order, AuthPrincipal principal, OrderStatus target) {
