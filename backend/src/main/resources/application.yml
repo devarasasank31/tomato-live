@@ -74,6 +74,8 @@ tomato:
     location-persist-throttle-seconds: ${RIDER_LOCATION_PERSIST_THROTTLE_SECONDS:15}
     max-radius-meters: ${RIDER_MAX_RADIUS_METERS:5000}
     default-radius-meters: ${RIDER_DEFAULT_RADIUS_METERS:2500}
+    offline-sweep-ms: ${RIDER_OFFLINE_SWEEP_MS:15000}
+    search-candidate-limit: ${RIDER_SEARCH_CANDIDATE_LIMIT:50}
   eta:
     average-speed-kmh: ${ETA_AVERAGE_SPEED_KMH:18}
     stale-threshold-meters: ${ETA_STALE_THRESHOLD_METERS:75}

@@ -16,7 +16,8 @@ public record AppProperties(Jwt jwt, Payment payment, Dispatch dispatch, Rider r
                            int outboxBatchSize) {}
 
     public record Rider(long offlineAfterSeconds, long locationPersistThrottleSeconds,
-                        long maxRadiusMeters, long defaultRadiusMeters) {}
+                        long maxRadiusMeters, long defaultRadiusMeters, long offlineSweepMs,
+                        int searchCandidateLimit) {}
 
     public record Eta(double averageSpeedKmh, long staleThresholdMeters, long minRemainingSeconds) {}
 
