@@ -5,8 +5,8 @@ Commands listed here were actually executed; outcomes are recorded as observed.
 
 ## Current phase
 
-**Phase 5 — SSE tracking, ETA engine, AI support tools, React dashboard.** Phases 1, 2, 3
-and 4 are complete and verified.
+**Phase 6 — simulator/load eval, CI, deployment preparation, full documentation set.**
+Phases 1, 2, 3, 4 and 5 are complete and verified.
 
 ## Environment notes (local machine)
 
@@ -115,6 +115,49 @@ and 4 are complete and verified.
   rejection re-dispatch, cancellation cleanup, poison-event DLQ via the XCLAIM redelivery path,
   inbox permissions, role guards). Suite total: **73 passing**.
 
+### Phase 5 — ETA engine, SSE tracking, AI support, operations dashboard
+- **ETA (C1)**: `EtaService` computes delivery ETA from live geometry — rider → restaurant
+  haversine distance (Redis GEO coordinates, falling back to the stored rider row) plus
+  restaurant → destination distance, at a configurable urban speed, written back onto the order
+  (`eta_seconds`, `eta_distance_meters`) and re-computed on every rider ping, assignment and
+  state transition. Tests: 11 new (unit geometry + integration refresh paths). Suite: 84 passing.
+- **SSE tracking (C2)**: `GET /api/orders/{id}/track` — `SseEmitter` stream with the same
+  visibility-checked snapshot read as `GET /api/orders/{id}`, then live `snapshot`/`status`/
+  `assigned`/`rider` frames plus a 15 s comment heartbeat so intermediaries do not idle the
+  connection. Events published `AFTER_COMMIT` through `OrderTrackingHub` (order status changes,
+  dispatch assignment, rider location pings), fan-out to subscribers per order.
+  Real defect found by the tracking test: `refreshOnPing` ran inside an
+  `AFTER_COMMIT` listener whose transactional resources were still bound, so its ETA write never
+  flushed — fixed with `REQUIRES_NEW`. Tests: 4 integration. Suite: 88 passing.
+- **AI support + admin stats (C3)**: `POST /api/support/conversations` grounded assistant —
+  tool-calling loop over real domain reads (order status/timeline, rider position, ETA), answers
+  cite the tool results, no free-form fabrication; conversation persistence scoped to the
+  owning customer. `GET /api/admin/stats` (ADMIN): orders by status, pending offers,
+  unpublished outbox rows, dead letters, riders online/total — the numbers the dashboard shows.
+  Tests: 16 new (service unit + integration, role guards). Suite: 105 passing.
+- **Dispatch restart fix**: the E2E smoke test against the live dev stack caught a production
+  bug — `DispatchWorker.ensureGroup()` matched `BUSYGROUP` only on the top-level exception
+  message, but Spring wraps the Redis error in a cause chain, so every application restart
+  against a live stream silently skipped reading (dispatch stalled with growing stream lag
+  while all schedulers looked idle). Fixed by walking the cause chain, logging unexpected
+  group-ensure failures, plus a regression test that starts a fresh worker against an existing
+  group. Suite: **106 passing**.
+- **Operations dashboard (C5)**: `frontend/` — Vite + React 18 + TypeScript, served same-origin
+  (dev proxy with configurable `BACKEND_PROXY`, nginx in Docker with `proxy_buffering off` for
+  SSE). Pages: login, polling orders board with status filter, order detail driven by a
+  fetch-based SSE reader (EventSource cannot set auth headers), riders fleet, dispatch health.
+  The SSE reader gained a heartbeat **silence watchdog** (found during the smoke test: a proxy
+  can hold a client response open after the upstream dies, so the UI claimed `CONNECTED` on a
+  dead pipe) — 35 s without any byte surfaces an error with a Retry button instead. Explicit
+  loading/error/empty states everywhere, single tomato accent, no gradients/emoji.
+  Tests: 34 (SSE parser, stream watchdog, api client, formatting, auth/board pages), all
+  passing; `npm run build` clean; multi-stage Dockerfile image build verified.
+- **E2E browser smoke test** (real backend :8081 + Vite :5173, seeded through the API): login →
+  orders board → order placed, signed-webhook paid, accepted, ready → dispatch offered → rider
+  accepted → assignment visible → live stream rendered `PICKED UP (ETA 17 min)`, phase flip
+  `TO DESTINATION`, `DELIVERED (ETA <1 min)` in real time → riders and dispatch pages correct,
+  zero console errors across the whole tour.
+
 ## Commits (pushed to origin/main)
 
 | Commit  | Subject |
@@ -142,11 +185,19 @@ and 4 are complete and verified.
 | f432c77 | feat(dispatch): relay outbox to redis stream with worker, offers and dead letters |
 | 720d3c5 | feat(dispatch): expose rider offer API - inbox, accept and reject |
 | 3213c46 | test(dispatch): cover outbox pipeline, acceptance races and dead letters |
+| 3044d4a | docs: record phase 4 verified progress |
+| 47a7b44 | feat(eta): compute real delivery eta from live rider geometry |
+| 70f9218 | feat(tracking): stream live order state over sse with after-commit events |
+| 7ccdf9d | feat(support): grounded ai support assistant with tool-calling loop |
+| 11227ff | fix(dispatch): recognise existing consumer group after restart |
+| 8f4c13b | feat(dashboard): operations dashboard with live sse order tracking |
 
-(Intermediate commits bd4fce5, a1433b3, 08ad22a, 893efff, f432c77 and 720d3c5 were each
-verified to pass the full test suite in a clean worktree.)
+(Intermediate commits bd4fce5, a1433b3, 08ad22a, 893efff, f432c77, 720d3c5, 47a7b44,
+70f9218, 7ccdf9d, 11227ff and 8f4c13b were each verified to pass the full test suite in a
+clean worktree; 8f4c13b additionally verified with `npm ci && npm run build && npm test`.)
 
 ## Outstanding / next tasks
 
-1. **Phase 5**: SSE tracking, ETA engine, AI support tools, React operations dashboard.
-2. **Phase 6**: simulator, load report, CI, deployment preparation, full documentation set.
+1. **Phase 6**: simulator/load report, eval actors endpoint, CI workflow, deployment
+   preparation, full documentation set (README/ARCHITECTURE/DESIGN/TESTING/AI_USAGE/CHANGELOG/
+   AGENTS/.env.example), compose frontend profile wiring.
