@@ -78,6 +78,8 @@ tomato:
     average-speed-kmh: ${ETA_AVERAGE_SPEED_KMH:18}
     stale-threshold-meters: ${ETA_STALE_THRESHOLD_METERS:75}
     min-remaining-seconds: ${ETA_MIN_REMAINING_SECONDS:60}
+  order:
+    delivery-fee-cents: ${ORDER_DELIVERY_FEE_CENTS:3000}
   eval:
     actors-enabled: ${EVAL_ACTORS_ENABLED:false}
   llm:

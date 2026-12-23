@@ -64,7 +64,7 @@ CREATE TABLE orders (
     destination_lng    DOUBLE PRECISION NOT NULL,
     destination_address VARCHAR(255) NOT NULL,
     eta_seconds        INTEGER,
-    eta_distance_meters INTEGER,
+    eta_distance_meters BIGINT,
     eta_updated_at     TIMESTAMPTZ,
     cancel_reason      VARCHAR(255),
     version            BIGINT      NOT NULL DEFAULT 0,

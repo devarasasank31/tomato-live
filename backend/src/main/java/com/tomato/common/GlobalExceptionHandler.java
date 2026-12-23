@@ -12,6 +12,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -62,6 +63,13 @@ public class GlobalExceptionHandler {
                                                         HttpServletRequest request) {
         return body(HttpStatus.BAD_REQUEST, "bad_request",
                 "Invalid value for parameter '" + ex.getName() + "'", request, null);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorBody> handleUnreadable(HttpMessageNotReadableException ex,
+                                                      HttpServletRequest request) {
+        return body(HttpStatus.BAD_REQUEST, "malformed_request",
+                "Request body is missing or malformed", request, null);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

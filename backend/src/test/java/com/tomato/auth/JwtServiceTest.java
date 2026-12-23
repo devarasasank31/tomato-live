@@ -19,7 +19,8 @@ class JwtServiceTest {
                 new AppProperties.Eta(18.0, 75, 60),
                 new AppProperties.Eval(false),
                 new AppProperties.Llm("", "", "", 20),
-                new AppProperties.Cors("http://localhost:5173"));
+                new AppProperties.Cors("http://localhost:5173"),
+                new AppProperties.Order(3000));
     }
 
     @Test
@@ -57,7 +58,8 @@ class JwtServiceTest {
                 new AppProperties.Eta(18.0, 75, 60),
                 new AppProperties.Eval(false),
                 new AppProperties.Llm("", "", "", 20),
-                new AppProperties.Cors("http://localhost:5173")));
+                new AppProperties.Cors("http://localhost:5173"),
+                new AppProperties.Order(3000)));
 
         String token = signer.issueToken(
                 new AuthPrincipal(UUID.randomUUID(), "a@b.com", Role.CUSTOMER, null));
