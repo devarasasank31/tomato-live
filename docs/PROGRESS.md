@@ -5,8 +5,8 @@ Commands listed here were actually executed; outcomes are recorded as observed.
 
 ## Current phase
 
-**Phase 4 — async dispatch (outbox → Redis Streams → offers).** Phases 1, 2 and 3 are
-complete and verified.
+**Phase 5 — SSE tracking, ETA engine, AI support tools, React dashboard.** Phases 1, 2, 3
+and 4 are complete and verified.
 
 ## Environment notes (local machine)
 
@@ -80,6 +80,41 @@ complete and verified.
 - Tests: 16 new (ingestion, ownership, throttle, offline TTL/age/manual/sweep, GEO ordering,
   offline + at-capacity exclusion, radius bound, role guards). Suite total: **57 passing**.
 
+### Phase 4 — transactional outbox, Redis Streams dispatch, rider offers
+- V3 schema: `dispatch_outbox` (partial due-index), `rider_offers` (CHECK-constrained
+  statuses, partial unique index enforcing one PENDING offer per order), `dispatch_dead_letters`
+  (VARCHAR(4000) payload so unparseable records survive storage).
+- Order-transition hooks in the same transaction as the state change: READY appends the
+  dispatch outbox event, CANCELLED closes live offers, DELIVERED/CANCELLED with an assigned
+  rider releases capacity under the rider lock. Lock ordering everywhere: order → offer → rider.
+- `OutboxRelay` publishes due rows to Redis Stream `tomato:dispatch:events`
+  (publish-then-mark, at-least-once, trimmed to 10k); `DispatchWorker` consumes through a
+  consumer group (ack only on success, stalled records reclaimed by `reapOnce` after the retry
+  backoff, dead-lettered past `max-delivery-attempts` and acked so they cannot block the group).
+- `DispatchService.dispatchReadyOrder` is idempotent under the order row lock: stale-status
+  check → existing PENDING offer check → round-limit check → Redis GEO nearest-candidate
+  search → offer insert. Capacity-exhausted candidates are skipped and the round is rescheduled
+  with `available_at = now + no-rider-retry-ms`; `no-rider-max-attempts` exhaustion emits a
+  `DISPATCH_FAILED` order event.
+- Offer lifecycle: 30 s TTL, `OfferExpirySweep` expires stale PENDING offers with a conditional
+  UPDATE (cannot overwrite a concurrent acceptance) and re-dispatches carrying the offer's
+  round number; rider rejection re-dispatches immediately; order cancellation closes offers.
+- API: `GET /api/riders/{id}/offers` (self or admin), `POST /api/dispatch/offers/{id}/accept|reject`
+  (rider only; accept serializes under the order lock, verifies pending + unexpired, enforces
+  rider capacity, assigns `assigned_rider_id`, increments load, records `RIDER_ASSIGNED`).
+- Real defect found by the tests: `spring.data.redis.timeout` (2 s) equaled the worker's
+  blocking `XREADGROUP BLOCK 2000`, so the client timed out on its own reply and every
+  scheduled read failed with "Redis command timed out". Raised the command timeout to 5 s
+  with a comment explaining the constraint.
+- Test defects fixed: JSONB re-serializes payloads as `{"attempt": 1}` (string containment
+  on raw payload text never matched — parse the JSON instead); a double `row()` fetch lost a
+  load increment (second fetch returns a fresh entity); manual-offer tests pin their rider
+  outside the dispatch radius so the background worker cannot race the partial unique index.
+- Tests: 16 new (outbox→relay→stream→worker E2E, duplicate-delivery idempotency, concurrent
+  accept with exactly one 200 + one 409, capacity at answer and dispatch time, expiry sweep,
+  rejection re-dispatch, cancellation cleanup, poison-event DLQ via the XCLAIM redelivery path,
+  inbox permissions, role guards). Suite total: **73 passing**.
+
 ## Commits (pushed to origin/main)
 
 | Commit  | Subject |
@@ -102,13 +137,16 @@ complete and verified.
 | 1dd9fb8 | docs: record phase 1 and 2 verified progress |
 | 08ad22a | feat(rider): ingest live locations into redis geo with offline detection |
 | 41a3464 | test(rider): cover location ingestion, geo search and offline detection |
+| 2b42e92 | docs: record phase 3 verified progress |
+| 893efff | feat(dispatch): add transactional outbox schema and order-transition hooks |
+| f432c77 | feat(dispatch): relay outbox to redis stream with worker, offers and dead letters |
+| 720d3c5 | feat(dispatch): expose rider offer API - inbox, accept and reject |
+| 3213c46 | test(dispatch): cover outbox pipeline, acceptance races and dead letters |
 
-(Intermediate commits bd4fce5, a1433b3 and 08ad22a were each verified to compile in a clean
-worktree.)
+(Intermediate commits bd4fce5, a1433b3, 08ad22a, 893efff, f432c77 and 720d3c5 were each
+verified to pass the full test suite in a clean worktree.)
 
 ## Outstanding / next tasks
 
-1. **Phase 4**: transactional outbox → Redis Streams → dispatch worker, rider offers (30 s),
-   atomic acceptance with row locks, capacity enforcement, retry/DLQ, concurrency tests.
-2. **Phase 5**: SSE tracking, ETA engine, AI support tools, React operations dashboard.
-3. **Phase 6**: simulator, load report, CI, deployment preparation, full documentation set.
+1. **Phase 5**: SSE tracking, ETA engine, AI support tools, React operations dashboard.
+2. **Phase 6**: simulator, load report, CI, deployment preparation, full documentation set.
