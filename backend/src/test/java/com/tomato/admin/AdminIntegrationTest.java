@@ -5,35 +5,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.tomato.auth.User;
-import com.tomato.auth.UserRepository;
-import com.tomato.common.security.Role;
 import com.tomato.integration.IntegrationTest;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MvcResult;
 
 class AdminIntegrationTest extends IntegrationTest {
 
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
-
     private String adminToken;
 
     @BeforeEach
-    void createAdmin() throws Exception {
-        if (!userRepository.existsByEmail("admin@tomato.test")) {
-            userRepository.save(new User("admin@tomato.test",
-                    passwordEncoder.encode("admin-pass-123"), Role.ADMIN, "Ops Admin"));
-        }
-        adminToken = login("admin@tomato.test", "admin-pass-123").get("accessToken").asText();
+    void loginAdmin() throws Exception {
+        adminToken = adminToken();
     }
 
     @Test
