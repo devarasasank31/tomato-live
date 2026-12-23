@@ -1,9 +1,11 @@
 package com.tomato.rider;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +13,11 @@ import org.springframework.data.repository.query.Param;
 public interface RiderRepository extends JpaRepository<Rider, UUID> {
 
     Optional<Rider> findByUserId(UUID userId);
+
+    /** Locks the rider row for the duration of the calling transaction (load updates). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Rider r where r.id = :id")
+    Optional<Rider> findByIdForUpdate(@Param("id") UUID id);
 
     /**
      * Writes the rider's latest position only when the last persisted position is older than

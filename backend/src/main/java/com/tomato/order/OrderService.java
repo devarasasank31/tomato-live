@@ -5,6 +5,11 @@ import com.tomato.common.ApiException;
 import com.tomato.config.AppProperties;
 import com.tomato.customer.Customer;
 import com.tomato.customer.CustomerRepository;
+import com.tomato.dispatch.DispatchPayloads;
+import com.tomato.dispatch.DispatchTypes;
+import com.tomato.dispatch.OutboxWriter;
+import com.tomato.dispatch.RiderOffer;
+import com.tomato.dispatch.RiderOfferRepository;
 import com.tomato.order.OrderViews.DestinationView;
 import com.tomato.order.OrderViews.EventView;
 import com.tomato.order.OrderViews.ItemView;
@@ -19,6 +24,7 @@ import com.tomato.rider.RiderRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -44,6 +50,8 @@ public class OrderService {
     private final RiderRepository riderRepository;
     private final IdempotencyRecordRepository idempotencyRepository;
     private final PaymentRepository paymentRepository;
+    private final OutboxWriter outboxWriter;
+    private final RiderOfferRepository riderOfferRepository;
     private final AppProperties properties;
     private final TransactionTemplate transactionTemplate;
 
@@ -52,7 +60,8 @@ public class OrderService {
                         RestaurantRepository restaurantRepository,
                         MenuItemRepository menuItemRepository, RiderRepository riderRepository,
                         IdempotencyRecordRepository idempotencyRepository,
-                        PaymentRepository paymentRepository, AppProperties properties,
+                        PaymentRepository paymentRepository, OutboxWriter outboxWriter,
+                        RiderOfferRepository riderOfferRepository, AppProperties properties,
                         PlatformTransactionManager transactionManager) {
         this.orderRepository = orderRepository;
         this.eventRepository = eventRepository;
@@ -62,6 +71,8 @@ public class OrderService {
         this.riderRepository = riderRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.paymentRepository = paymentRepository;
+        this.outboxWriter = outboxWriter;
+        this.riderOfferRepository = riderOfferRepository;
         this.properties = properties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -256,7 +267,35 @@ public class OrderService {
         orderRepository.save(order);
         eventRepository.save(new OrderEvent(order.getId(), eventTypeFor(target), from, target,
                 principal.role().name(), principal.userId(), request.reason()));
+
+        afterTransition(order, target);
         return toView(order, List.of());
+    }
+
+    /**
+     * Side effects that must commit atomically with the transition itself:
+     * a READY order enters dispatch through the outbox, a cancellation closes the
+     * live rider offer, and a terminal state releases the rider's capacity.
+     * Lock order stays consistent with dispatch: order row first (already held),
+     * then offer, then rider.
+     */
+    private void afterTransition(Order order, OrderStatus target) {
+        if (target == OrderStatus.READY) {
+            outboxWriter.append(DispatchTypes.ORDER_READY_FOR_DISPATCH, order.getId(),
+                    DispatchPayloads.readyForDispatch(order.getId(), 0), Instant.now());
+        }
+        if (target == OrderStatus.CANCELLED) {
+            riderOfferRepository
+                    .findByOrderIdAndStatusForUpdate(order.getId(), RiderOffer.Status.PENDING)
+                    .ifPresent(offer -> offer.cancel(Instant.now()));
+        }
+        if ((target == OrderStatus.DELIVERED || target == OrderStatus.CANCELLED)
+                && order.getAssignedRiderId() != null) {
+            // Capacity is held from acceptance until the order reaches a terminal
+            // state; the lock prevents a concurrent acceptance racing this release.
+            riderRepository.findByIdForUpdate(order.getAssignedRiderId())
+                    .ifPresent(rider -> rider.decrementLoad());
+        }
     }
 
     private void assertCanTransition(Order order, AuthPrincipal principal, OrderStatus target) {
