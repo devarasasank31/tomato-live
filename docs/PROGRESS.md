@@ -5,9 +5,8 @@ Commands listed here were actually executed; outcomes are recorded as observed.
 
 ## Current phase
 
-**Phase 3 — rider location, Redis GEO, offline detection.**
-
-Phases 1 and 2 are complete and verified. Phase 4 (async dispatch) is next after Phase 3.
+**Phase 4 — async dispatch (outbox → Redis Streams → offers).** Phases 1, 2 and 3 are
+complete and verified.
 
 ## Environment notes (local machine)
 
@@ -61,6 +60,26 @@ Phases 1 and 2 are complete and verified. Phase 4 (async dispatch) is next after
   3. V1 declared `eta_distance_meters INTEGER` while the entity maps `Long`.
 - Tests: 41 total, all passing (`mvn test`, real PostgreSQL + Redis containers).
 
+### Phase 3 — rider location, Redis GEO, offline detection
+- `POST /api/riders/:id/location`: rider may ping only for itself (admins may simulate for any
+  rider), coordinate range validation, 401 without a token.
+- Redis structures (documented in `RiderRedisKeys`): `tomato:rider:geo` (GEO set) and
+  `tomato:rider:presence:<id>` (`lat,lng,epochMillis`, TTL = `offline-after-seconds`).
+- PostgreSQL writes throttled to one per 15 s per rider via a single conditional `UPDATE`
+  (concurrent pings cannot both pass the check); Redis always holds the newest position.
+- Offline detection: presence key TTL plus an explicit age check on the stored timestamp, so a
+  lingering key still reads as offline; `POST /api/riders/:id/offline` drops presence
+  immediately; a scheduled sweep mirrors staleness into the `riders.status` column.
+- Nearest-rider search (`GET /api/riders/nearby`, ADMIN only): Redis GEO radius with ascending
+  sort + candidate limit, filtered by fresh presence and spare capacity; radius bounded by
+  config (5000 m max) and rejected with 400 otherwise.
+- Verified Spring Data Redis semantics by decompiling the jars in the local Maven repo
+  (no fabricated assumptions): `Metrics.METERS` does not exist, so the query uses
+  `RedisGeoCommands.DistanceUnit.METERS`, distances are read from `getValue()` (meters) and
+  `includeCoordinates()`/`includeDistance()` are requested explicitly.
+- Tests: 16 new (ingestion, ownership, throttle, offline TTL/age/manual/sweep, GEO ordering,
+  offline + at-capacity exclusion, radius bound, role guards). Suite total: **57 passing**.
+
 ## Commits (pushed to origin/main)
 
 | Commit  | Subject |
@@ -80,15 +99,16 @@ Phases 1 and 2 are complete and verified. Phase 4 (async dispatch) is next after
 | bd4fce5 | feat(order): add idempotent order creation and state machine |
 | a1433b3 | feat(payment): verify signed webhooks with replay protection |
 | 9365db2 | test(order): add order lifecycle and payment webhook integration tests |
+| 1dd9fb8 | docs: record phase 1 and 2 verified progress |
+| 08ad22a | feat(rider): ingest live locations into redis geo with offline detection |
+| 41a3464 | test(rider): cover location ingestion, geo search and offline detection |
 
-(Intermediate commits bd4fce5 and a1433b3 were each verified to compile in a clean worktree.)
+(Intermediate commits bd4fce5, a1433b3 and 08ad22a were each verified to compile in a clean
+worktree.)
 
 ## Outstanding / next tasks
 
-1. **Phase 3**: rider location ingestion (`POST /api/riders/:id/location`), Redis GEO indexing,
-   freshness/offline detection (60 s), radius search + nearest ordering + capacity filtering,
-   persistence throttling to PostgreSQL, Redis key documentation.
-2. **Phase 4**: transactional outbox → Redis Streams → dispatch worker, rider offers (30 s),
+1. **Phase 4**: transactional outbox → Redis Streams → dispatch worker, rider offers (30 s),
    atomic acceptance with row locks, capacity enforcement, retry/DLQ, concurrency tests.
-3. **Phase 5**: SSE tracking, ETA engine, AI support tools, React operations dashboard.
-4. **Phase 6**: simulator, load report, CI, deployment preparation, full documentation set.
+2. **Phase 5**: SSE tracking, ETA engine, AI support tools, React operations dashboard.
+3. **Phase 6**: simulator, load report, CI, deployment preparation, full documentation set.
