@@ -213,7 +213,21 @@ public class DispatchWorker {
                 properties.dispatch().consumerGroup(), id);
     }
 
-    private boolean ensureGroup() {
+    /** Walks the cause chain: Redis errors are often wrapped by translation. */
+    private static String rootMessage(Throwable ex) {
+        StringBuilder seen = new StringBuilder();
+        Throwable current = ex;
+        while (current != null) {
+            if (current.getMessage() != null) {
+                seen.append(current.getMessage()).append(" | ");
+            }
+            current = current.getCause() == current ? null : current.getCause();
+        }
+        return seen.toString();
+    }
+
+    /** Package-private so tests can exercise the cold-start group attachment. */
+    boolean ensureGroup() {
         if (groupReady) {
             return true;
         }
@@ -224,11 +238,14 @@ public class DispatchWorker {
                     properties.dispatch().consumerGroup());
             groupReady = true;
         } catch (Exception ex) {
-            String message = ex.getMessage() == null ? "" : ex.getMessage();
+            String message = rootMessage(ex);
             if (message.contains("BUSYGROUP")) {
                 groupReady = true;
+            } else if (message.contains("no such key")) {
+                // The stream does not exist yet; retried on the next poll.
+            } else {
+                log.warn("dispatch group ensure failed: {}", message);
             }
-            // Otherwise the stream key does not exist yet; retried on the next poll.
         }
         return groupReady;
     }

@@ -574,6 +574,22 @@ class DispatchIntegrationTest extends IntegrationTest {
         org.assertj.core.api.Assertions.assertThat(maxAttempts).isEqualTo(5);
     }
 
+    // ---------------------------------------------------------------- restart
+
+    @Test
+    void restartedWorkerAttachesToAnExistingConsumerGroup() {
+        // A fresh worker starts with no cached group state, exactly like an app
+        // restart where the stream and consumer group already exist (BUSYGROUP).
+        DispatchWorker restarted = new DispatchWorker(redis, properties, dispatchService,
+                deadLetterRepository, objectMapper);
+
+        org.assertj.core.api.Assertions
+                .assertThat(restarted.ensureGroup())
+                .as("worker must recognise an existing group instead of silently "
+                        + "never reading (dev restarts hit BUSYGROUP every boot)")
+                .isTrue();
+    }
+
     // ---------------------------------------------------------------- inbox permissions
 
     @Test
