@@ -22,6 +22,7 @@ import com.tomato.restaurant.MenuItemRepository;
 import com.tomato.restaurant.Restaurant;
 import com.tomato.restaurant.RestaurantRepository;
 import com.tomato.rider.RiderRepository;
+import com.tomato.tracking.TrackingEvents;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -32,6 +33,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -56,6 +58,7 @@ public class OrderService {
     private final EtaService etaService;
     private final AppProperties properties;
     private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher publisher;
 
     public OrderService(OrderRepository orderRepository, OrderEventRepository eventRepository,
                         CustomerRepository customerRepository,
@@ -65,7 +68,8 @@ public class OrderService {
                         PaymentRepository paymentRepository, OutboxWriter outboxWriter,
                         RiderOfferRepository riderOfferRepository, EtaService etaService,
                         AppProperties properties,
-                        PlatformTransactionManager transactionManager) {
+                        PlatformTransactionManager transactionManager,
+                        ApplicationEventPublisher publisher) {
         this.orderRepository = orderRepository;
         this.eventRepository = eventRepository;
         this.customerRepository = customerRepository;
@@ -79,6 +83,7 @@ public class OrderService {
         this.etaService = etaService;
         this.properties = properties;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.publisher = publisher;
     }
 
     // ---------------------------------------------------------------- creation
@@ -306,6 +311,11 @@ public class OrderService {
         // The status change alters which legs remain, so the ETA is recomputed and
         // stored inside the same transaction as the transition itself.
         etaService.refresh(order);
+        // AFTER_COMMIT listeners turn this into SSE frames; publishing here keeps
+        // the payload exactly as committed.
+        publisher.publishEvent(new TrackingEvents.OrderStatusChanged(order.getId(), target,
+                order.getAssignedRiderId(), order.getEtaSeconds(),
+                order.getEtaDistanceMeters(), Instant.now()));
     }
 
     private void assertCanTransition(Order order, AuthPrincipal principal, OrderStatus target) {

@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -57,13 +58,16 @@ public class EtaService {
 
     /**
      * Recompute for a fresh rider ping. The order row is reloaded inside this
-     * transaction (callers — e.g. the after-commit tracking listener — hold only a
-     * detached instance, and mutating it would be silently discarded). The estimate
-     * is returned either way, but the row is only written when the remaining
-     * distance moved by more than {@code stale-threshold-meters} — constant pings
-     * from a waiting rider must not turn into constant database writes.
+     * transaction and the row is only written when the remaining distance moved
+     * by more than {@code stale-threshold-meters} — constant pings from a waiting
+     * rider must not turn into constant database writes.
+     *
+     * <p>REQUIRES_NEW is load-bearing: the primary caller is the AFTER_COMMIT
+     * tracking listener, whose synchronization phase still has the finished
+     * outer transaction's resources bound. A default REQUIRED call would join
+     * that already-committed transaction and its write would never flush.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public EtaEstimate refreshOnPing(UUID orderId, double riderLat, double riderLng) {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> com.tomato.common.ApiException.notFound("Order not found"));

@@ -2,9 +2,11 @@ package com.tomato.rider;
 
 import com.tomato.common.ApiException;
 import com.tomato.config.AppProperties;
+import com.tomato.tracking.TrackingEvents;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.geo.Point;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -26,12 +28,14 @@ public class RiderLocationService {
     private final StringRedisTemplate redis;
     private final RiderRepository riderRepository;
     private final AppProperties properties;
+    private final ApplicationEventPublisher publisher;
 
     public RiderLocationService(StringRedisTemplate redis, RiderRepository riderRepository,
-                                AppProperties properties) {
+                                AppProperties properties, ApplicationEventPublisher publisher) {
         this.redis = redis;
         this.riderRepository = riderRepository;
         this.properties = properties;
+        this.publisher = publisher;
     }
 
     @Transactional
@@ -48,6 +52,10 @@ public class RiderLocationService {
                 properties.rider().locationPersistThrottleSeconds(), ChronoUnit.SECONDS);
         boolean persisted = riderRepository.recordLocationIfDue(riderId, lat, lng, now,
                 throttleBefore) > 0;
+
+        // AFTER_COMMIT listener fans this out to the rider's active orders (ETA
+        // refresh + live stream), still inside this transaction scope.
+        publisher.publishEvent(new TrackingEvents.RiderMoved(riderId, lat, lng, now));
 
         return new LocationPing(riderId, lat, lng, now, persisted);
     }

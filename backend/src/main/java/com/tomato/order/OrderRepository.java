@@ -1,6 +1,7 @@
 package com.tomato.order;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,7 +23,13 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
 
     List<Order> findByAssignedRiderIdOrderByCreatedAtDesc(UUID riderId);
 
+    /** Live orders of one rider; backed by idx_orders_rider. */
+    List<Order> findByAssignedRiderIdAndStatusIn(UUID riderId,
+                                                 Collection<OrderStatus> statuses);
+
     List<Order> findByStatusOrderByCreatedAtDesc(OrderStatus status);
 
     List<Order> findTop100ByOrderByCreatedAtDesc();
+
+    long countByStatus(OrderStatus status);
 }

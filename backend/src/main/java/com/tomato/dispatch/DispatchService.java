@@ -12,12 +12,14 @@ import com.tomato.restaurant.Restaurant;
 import com.tomato.rider.Rider;
 import com.tomato.rider.RiderRepository;
 import com.tomato.rider.RiderSearchService;
+import com.tomato.tracking.TrackingEvents;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,13 +45,15 @@ public class DispatchService {
     private final OutboxWriter outboxWriter;
     private final EtaService etaService;
     private final AppProperties properties;
+    private final ApplicationEventPublisher publisher;
 
     public DispatchService(OrderRepository orderRepository,
                            OrderEventRepository eventRepository,
                            RiderOfferRepository offerRepository,
                            RiderRepository riderRepository,
                            RiderSearchService riderSearch, OutboxWriter outboxWriter,
-                           EtaService etaService, AppProperties properties) {
+                           EtaService etaService, AppProperties properties,
+                           ApplicationEventPublisher publisher) {
         this.orderRepository = orderRepository;
         this.eventRepository = eventRepository;
         this.offerRepository = offerRepository;
@@ -58,6 +62,7 @@ public class DispatchService {
         this.outboxWriter = outboxWriter;
         this.etaService = etaService;
         this.properties = properties;
+        this.publisher = publisher;
     }
 
     // ---------------------------------------------------------------- dispatch
@@ -159,6 +164,8 @@ public class DispatchService {
         // Assignment adds the rider → restaurant leg; recompute inside this transaction
         // so the committed order row already carries the pickup-phase ETA.
         etaService.refresh(order);
+        publisher.publishEvent(new TrackingEvents.RiderAssigned(order.getId(), riderId,
+                order.getEtaSeconds(), order.getEtaDistanceMeters(), now));
         return toView(offer, now);
     }
 
