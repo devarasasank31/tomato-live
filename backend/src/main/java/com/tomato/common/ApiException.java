@@ -44,4 +44,8 @@ public class ApiException extends RuntimeException {
     public static ApiException serviceUnavailable(String message) {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", message);
     }
+
+    public static ApiException badGateway(String message) {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "bad_gateway", message);
+    }
 }

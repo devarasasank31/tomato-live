@@ -124,4 +124,30 @@ class AdminIntegrationTest extends IntegrationTest {
                 .andExpect(jsonPath("$[?(@.email == 'list-rider@t.test')]").exists())
                 .andExpect(jsonPath("$[?(@.email == 'admin@tomato.test')]").exists());
     }
+
+    @Test
+    void statsExposeLiveCountersForTheDashboard() throws Exception {
+        // Provision a rider first so totalRiders is observably non-zero.
+        mockMvc.perform(post("/api/admin/riders")
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"stats-rider@t.test\",\"password\":\"long-enough-pass\","
+                                + "\"displayName\":\"S\",\"name\":\"Stats Rider\",\"capacity\":2}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/admin/stats").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ordersByStatus.PLACED").isNumber())
+                .andExpect(jsonPath("$.ordersByStatus.CANCELLED").isNumber())
+                .andExpect(jsonPath("$.pendingOffers").isNumber())
+                .andExpect(jsonPath("$.unpublishedOutbox").isNumber())
+                .andExpect(jsonPath("$.deadLetters").isNumber())
+                .andExpect(jsonPath("$.onlineRiders").isNumber())
+                .andExpect(jsonPath("$.totalRiders")
+                        .value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        String customer = registerCustomer(uniqueEmail("cust"), DEFAULT_PASSWORD, "Cust");
+        mockMvc.perform(get("/api/admin/stats").header("Authorization", bearer(customer)))
+                .andExpect(status().isForbidden());
+    }
 }

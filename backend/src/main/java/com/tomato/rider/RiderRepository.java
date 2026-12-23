@@ -14,6 +14,8 @@ public interface RiderRepository extends JpaRepository<Rider, UUID> {
 
     Optional<Rider> findByUserId(UUID userId);
 
+    long countByStatus(Rider.Status status);
+
     /** Locks the rider row for the duration of the calling transaction (load updates). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Rider r where r.id = :id")

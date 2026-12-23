@@ -22,6 +22,8 @@ public interface RiderOfferRepository extends JpaRepository<RiderOffer, Long> {
 
     long countByOrderIdAndStatus(UUID orderId, RiderOffer.Status status);
 
+    long countByStatus(RiderOffer.Status status);
+
     /** Locks the offer row for the duration of the calling transaction. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from RiderOffer o where o.id = :id")
