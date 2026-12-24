@@ -206,14 +206,20 @@ class DispatchIntegrationTest extends IntegrationTest {
         await("outbox row published",
                 () -> outboxRepository.countByAggregateIdAndPublishedAtIsNull(id) == 0);
 
-        // The rider sees the offer in their inbox.
+        // The rider sees the offer in their inbox (exact brief contract).
         await("offer visible in rider inbox", () -> {
             try {
                 MvcResult result = mockMvc.perform(get("/api/riders/" + riderId + "/offers")
                                 .header("Authorization", bearer(rider.get("token").asText())))
                         .andExpect(status().isOk())
                         .andReturn();
-                return read(result).toString().contains(order.get("id").asText());
+                JsonNode root = read(result);
+                if (!root.has("offers") || root.get("offers").isEmpty()) {
+                    return false;
+                }
+                JsonNode first = root.get("offers").get(0);
+                return first.has("offer_id")
+                        && order.get("id").asText().equals(first.get("order_id").asText());
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
             }
@@ -341,7 +347,7 @@ class DispatchIntegrationTest extends IntegrationTest {
         mockMvc.perform(get("/api/riders/" + riderId + "/offers")
                         .header("Authorization", bearer(rider.get("token").asText())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
+                .andExpect(jsonPath("$.offers").isEmpty());
         org.assertj.core.api.Assertions
                 .assertThat(orderRepository.findById(id).orElseThrow().getAssignedRiderId())
                 .isNull();

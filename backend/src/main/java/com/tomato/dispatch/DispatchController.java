@@ -1,5 +1,6 @@
 package com.tomato.dispatch;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.tomato.auth.AuthPrincipal;
 import com.tomato.auth.JwtAuthFilter;
 import com.tomato.common.ApiException;
@@ -34,10 +35,20 @@ public class DispatchController {
         this.riderRepository = riderRepository;
     }
 
+    /**
+     * Brief contract for {@code GET /api/riders/:id/offers}: an object wrapping
+     * the active offers with exactly {@code offer_id} and {@code order_id}.
+     * Accept/reject responses keep the richer {@link OfferView}.
+     */
+    public record OfferInboxItem(@JsonProperty("offer_id") String offerId,
+                                 @JsonProperty("order_id") String orderId) {}
+
+    public record OfferInbox(List<OfferInboxItem> offers) {}
+
     @GetMapping("/api/riders/{id}/offers")
     @Transactional(readOnly = true)
     @Operation(summary = "Live offers waiting on this rider (self or admin)")
-    public List<OfferView> riderOffers(@PathVariable UUID id) {
+    public OfferInbox riderOffers(@PathVariable UUID id) {
         requireRiderExists(id);
         AuthPrincipal principal = JwtAuthFilter.principal();
         if (principal.role() != Role.ADMIN) {
@@ -47,7 +58,9 @@ public class DispatchController {
                 throw ApiException.forbidden("Riders can only read their own offers");
             }
         }
-        return dispatchService.activeOffers(id);
+        return new OfferInbox(dispatchService.activeOffers(id).stream()
+                .map(view -> new OfferInboxItem(view.offerId(), view.orderId()))
+                .toList());
     }
 
     @PostMapping("/api/dispatch/offers/{offerId}/accept")
