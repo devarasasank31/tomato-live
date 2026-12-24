@@ -43,6 +43,7 @@ public class DispatchService {
     private final RiderRepository riderRepository;
     private final RiderSearchService riderSearch;
     private final OutboxWriter outboxWriter;
+    private final DispatchOutboxRepository outboxRepository;
     private final EtaService etaService;
     private final AppProperties properties;
     private final ApplicationEventPublisher publisher;
@@ -52,6 +53,7 @@ public class DispatchService {
                            RiderOfferRepository offerRepository,
                            RiderRepository riderRepository,
                            RiderSearchService riderSearch, OutboxWriter outboxWriter,
+                           DispatchOutboxRepository outboxRepository,
                            EtaService etaService, AppProperties properties,
                            ApplicationEventPublisher publisher) {
         this.orderRepository = orderRepository;
@@ -60,6 +62,7 @@ public class DispatchService {
         this.riderRepository = riderRepository;
         this.riderSearch = riderSearch;
         this.outboxWriter = outboxWriter;
+        this.outboxRepository = outboxRepository;
         this.etaService = etaService;
         this.properties = properties;
         this.publisher = publisher;
@@ -71,7 +74,10 @@ public class DispatchService {
      * Creates the next rider offer for a READY order. Idempotent: duplicate stream
      * deliveries, concurrent workers, and orders that already have a rider or a
      * live offer all collapse to a no-op, because the checks run under the order
-     * row lock.
+     * row lock. The no-rider retry, DISPATCH_STARTED, and DISPATCH_FAILED writes
+     * are guarded the same way — an unconditional retry append would double every
+     * round under at-least-once delivery and grow into an exponential storm that
+     * starves fresh orders of the dispatch stream.
      *
      * @param attempt zero-based dispatch round; the caller gives up and records
      *                DISPATCH_FAILED once it reaches {@code no-rider-max-attempts}
@@ -89,13 +95,17 @@ public class DispatchService {
             return; // a live offer is already out (duplicate delivery)
         }
         if (attempt >= properties.dispatch().noRiderMaxAttempts()) {
-            eventRepository.save(new OrderEvent(orderId, OrderEvent.Type.DISPATCH_FAILED, null,
-                    null, "SYSTEM", null,
-                    "Gave up after " + attempt + " dispatch rounds without a rider"));
-            log.warn("dispatch gave up on order {} after {} rounds", orderId, attempt);
+            if (!eventRepository.existsByOrderIdAndEventType(orderId,
+                    OrderEvent.Type.DISPATCH_FAILED)) {
+                eventRepository.save(new OrderEvent(orderId, OrderEvent.Type.DISPATCH_FAILED,
+                        null, null, "SYSTEM", null,
+                        "Gave up after " + attempt + " dispatch rounds without a rider"));
+                log.warn("dispatch gave up on order {} after {} rounds", orderId, attempt);
+            }
             return;
         }
-        if (attempt == 0) {
+        if (attempt == 0 && !eventRepository.existsByOrderIdAndEventType(orderId,
+                OrderEvent.Type.DISPATCH_STARTED)) {
             eventRepository.save(new OrderEvent(orderId, OrderEvent.Type.DISPATCH_STARTED, null,
                     null, "SYSTEM", null, "Dispatch started"));
         }
@@ -106,7 +116,15 @@ public class DispatchService {
                 properties.rider().defaultRadiusMeters());
         if (candidates.isEmpty()) {
             // Nobody available now: schedule the next round after the configured
-            // backoff instead of blocking the worker on a retry loop.
+            // backoff instead of blocking the worker on a retry loop. The round is
+            // queued at most once: outbox rows are never deleted, so an existing
+            // row for this round means a duplicate delivery already scheduled it.
+            // (Runs under the order row lock, so concurrent deliveries serialize
+            // and cannot both pass this check.)
+            if (outboxRepository.existsDispatchAttempt(orderId,
+                    DispatchTypes.ORDER_READY_FOR_DISPATCH, attempt + 1)) {
+                return;
+            }
             outboxWriter.append(DispatchTypes.ORDER_READY_FOR_DISPATCH, orderId,
                     DispatchPayloads.readyForDispatch(orderId, attempt + 1),
                     Instant.now().plusMillis(properties.dispatch().noRiderRetryMs()));

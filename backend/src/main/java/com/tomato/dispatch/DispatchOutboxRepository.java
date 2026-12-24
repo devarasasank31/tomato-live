@@ -26,6 +26,25 @@ public interface DispatchOutboxRepository extends JpaRepository<DispatchOutbox, 
 
     long countByAggregateIdAndPublishedAtIsNull(UUID aggregateId);
 
+    /**
+     * Whether this order already has a dispatch outbox row for the given round.
+     * Rows are never deleted, so this doubles as "this round was already queued"
+     * and keeps the no-rider retry append idempotent under at-least-once
+     * delivery — duplicated retry rows would double every round and grow into an
+     * exponential dispatch storm.
+     */
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1 FROM dispatch_outbox
+                 WHERE aggregate_id = :aggregateId
+                   AND event_type = :eventType
+                   AND (payload ->> 'attempt')::int = :attempt
+            )
+            """, nativeQuery = true)
+    boolean existsDispatchAttempt(@Param("aggregateId") UUID aggregateId,
+                                  @Param("eventType") String eventType,
+                                  @Param("attempt") int attempt);
+
     long countByPublishedAtIsNull();
 
     List<DispatchOutbox> findByAggregateIdOrderByCreatedAtAsc(UUID aggregateId);

@@ -247,6 +247,31 @@ class DispatchIntegrationTest extends IntegrationTest {
                 .isEqualTo(UUID.fromString(rider.get("id").asText()));
     }
 
+    @Test
+    void duplicateDispatchDeliveriesQueueExactlyOneRetryPerRound() throws Exception {
+        Scenario s = scenario(); // deliberately no rider anywhere near
+        JsonNode order = readyOrder(s);
+        UUID id = orderId(order);
+
+        // Duplicate deliveries of a no-rider event must not queue the next round
+        // twice: duplicated retry rows double every round and grow into an
+        // exponential dispatch storm that starves fresh orders of the stream.
+        dispatchService.dispatchReadyOrder(id, 0);
+        dispatchService.dispatchReadyOrder(id, 0);
+        dispatchService.dispatchReadyOrder(id, 1);
+        dispatchService.dispatchReadyOrder(id, 1);
+
+        org.assertj.core.api.Assertions
+                .assertThat(retryRowCount(id, 1)).isEqualTo(1);
+        org.assertj.core.api.Assertions
+                .assertThat(retryRowCount(id, 2)).isEqualTo(1);
+    }
+
+    private long retryRowCount(UUID order, int attempt) {
+        return outboxRepository.findByAggregateIdOrderByCreatedAtAsc(order).stream()
+                .filter(row -> payloadHasAttempt(row, attempt)).count();
+    }
+
     // ---------------------------------------------------------------- acceptance
 
     @Test
